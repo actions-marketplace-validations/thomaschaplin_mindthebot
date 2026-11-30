@@ -24,6 +24,7 @@ const QUERY = /* GraphQL */ `
           updatedAt
           mergedAt
           headRefOid
+          baseRefOid
           commits(last: 100) {
             nodes { commit { oid committedDate parents { totalCount } } }
           }
@@ -91,6 +92,7 @@ export interface RawPullRequest {
   updatedAt: string;
   mergedAt: string;
   headRefOid: string;
+  baseRefOid?: string | null;
   commits: { nodes: { commit: { oid: string; committedDate: string; parents?: { totalCount: number } } }[] };
   comments: { nodes: RawSummary[] };
   reviews: { nodes: RawSummary[] };
@@ -182,6 +184,7 @@ export function toRecord(repo: string, pr: RawPullRequest, config: Config): Pull
     createdAt: pr.createdAt,
     mergedAt: pr.mergedAt,
     headOid: pr.headRefOid,
+    baseRefOid: pr.baseRefOid ?? null,
     commits,
     findings,
     summaries,
@@ -202,7 +205,7 @@ export async function fetchMergedPullRequests(
   let cursor: string | null = null;
 
   while (results.length < maxPrs) {
-    const page: QueryResult = await cache.wrap(["prs-v3", owner, name, cursor, Math.floor(cutoff / 3_600_000)], () =>
+    const page: QueryResult = await cache.wrap(["prs-v4", owner, name, cursor, Math.floor(cutoff / 3_600_000)], () =>
       client.graphql<QueryResult>(QUERY, { owner, name, cursor }),
     );
     const { nodes, pageInfo } = page.repository.pullRequests;
