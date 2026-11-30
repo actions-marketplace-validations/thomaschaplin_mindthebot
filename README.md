@@ -16,7 +16,7 @@ A report with one line per reviewer:
 
 | Reviewer | Addressed | Findings |
 |:--|:--|--:|
-| 🟢 **Codex**<br><sub>Mostly acted on</sub> | `████████░░` **85%** | 41 |
+| 🟢 **Codex**<br><sub>Mostly acted on</sub> | `█████████░` **85%** | 41 |
 | 🟢 **Copilot**<br><sub>Mostly acted on</sub> | `████████░░` **80%** | 789 |
 | 🟢 **Greptile**<br><sub>Mostly acted on</sub> | `███████░░░` **70%** | 10 |
 | 🟢 **CodeRabbit**<br><sub>Mostly acted on</sub> | `██████░░░░` **61%** | 333 |
