@@ -16,12 +16,13 @@ A report with one line per reviewer:
 
 | Reviewer | Addressed | Findings |
 |:--|:--|--:|
-| 🟢 **Copilot**<br><sub>Mostly acted on</sub> | `████████░░` **79%** | 152 |
-| 🟢 **Greptile**<br><sub>Mostly acted on</sub> | `██████░░░░` **64%** | 173 |
-| 🟡 **CodeRabbit**<br><sub>Partly acted on</sub> | `██████░░░░` **57%** | 206 |
-| 🟡 **Claude**<br><sub>Partly acted on</sub> | `█████░░░░░` **54%** | 112 |
+| 🟢 **Codex**<br><sub>Mostly acted on</sub> | `████████░░` **85%** | 41 |
+| 🟢 **Copilot**<br><sub>Mostly acted on</sub> | `████████░░` **80%** | 789 |
+| 🟢 **Greptile**<br><sub>Mostly acted on</sub> | `███████░░░` **70%** | 10 |
+| 🟢 **CodeRabbit**<br><sub>Mostly acted on</sub> | `██████░░░░` **61%** | 333 |
+| 🔴 **Claude**<br><sub>Mostly not acted on</sub> | `████░░░░░░` **38%** | 16 |
 
-<sub>Merged PRs from eight public repos (VS Code, supabase, TanStack Query, cline, cal.com, PostHog, openai/codex, claude-code-action), last 30 days, run on 16 Nov 2026. 🟢 60%+ addressed · 🟡 40–59% · 🔴 under 40%.</sub>
+<sub>3,130 merged PRs from eight public repos (VS Code, supabase, TanStack Query, cline, cal.com, PostHog, openai/codex, claude-code-action), last 7 days, run on 30 Nov 2026. cal.com had no merged PRs, and no findings were detected in openai/codex. Nearly all Copilot findings are from VS Code and nearly all CodeRabbit findings from supabase. Greptile and Claude have few findings, so treat their rates with care. 🟢 60%+ addressed · 🟡 40–59% · 🔴 under 40%.</sub>
 
 Below that, the report lists:
 
