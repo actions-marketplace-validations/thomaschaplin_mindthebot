@@ -40,7 +40,14 @@ export async function run(
         let changes: ChangedLines | null | undefined;
         if (finding.commitOid) {
           if (!diffs.has(finding.commitOid)) {
-            diffs.set(finding.commitOid, await changedLinesSince(client, cache, repo, finding.commitOid, pr.headOid, pr.commits));
+            const paths = pr.findings.flatMap((f) => (f.commitOid === finding.commitOid && f.path ? [f.path] : []));
+            diffs.set(
+              finding.commitOid,
+              await changedLinesSince(client, cache, repo, finding.commitOid, pr.headOid, pr.commits, {
+                baseRefOid: pr.baseRefOid,
+                paths: [...new Set(paths)],
+              }),
+            );
           }
           changes = diffs.get(finding.commitOid);
         } else {

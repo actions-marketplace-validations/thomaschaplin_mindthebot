@@ -50467,6 +50467,266 @@ function classify(finding, changes, config2) {
   return result("ignored", "no reply, reaction, resolution or nearby change");
 }
 
+// node_modules/diff/libesm/diff/base.js
+var Diff = class {
+  diff(oldStr, newStr, options = {}) {
+    let callback;
+    if (typeof options === "function") {
+      callback = options;
+      options = {};
+    } else if ("callback" in options) {
+      callback = options.callback;
+    }
+    const oldString = this.castInput(oldStr, options);
+    const newString = this.castInput(newStr, options);
+    const oldTokens = this.removeEmpty(this.tokenize(oldString, options));
+    const newTokens = this.removeEmpty(this.tokenize(newString, options));
+    return this.diffWithOptionsObj(oldTokens, newTokens, options, callback);
+  }
+  diffWithOptionsObj(oldTokens, newTokens, options, callback) {
+    var _a3;
+    const done = (value) => {
+      value = this.postProcess(value, options);
+      if (callback) {
+        setTimeout(function() {
+          callback(value);
+        }, 0);
+        return void 0;
+      } else {
+        return value;
+      }
+    };
+    const newLen = newTokens.length, oldLen = oldTokens.length;
+    let editLength = 1;
+    let maxEditLength = newLen + oldLen;
+    if (options.maxEditLength != null) {
+      maxEditLength = Math.min(maxEditLength, options.maxEditLength);
+    }
+    const maxExecutionTime = (_a3 = options.timeout) !== null && _a3 !== void 0 ? _a3 : Infinity;
+    const abortAfterTimestamp = Date.now() + maxExecutionTime;
+    const bestPath = [{ oldPos: -1, lastComponent: void 0 }];
+    let newPos = this.extractCommon(bestPath[0], newTokens, oldTokens, 0, options);
+    if (bestPath[0].oldPos + 1 >= oldLen && newPos + 1 >= newLen) {
+      return done(this.buildValues(bestPath[0].lastComponent, newTokens, oldTokens));
+    }
+    let minDiagonalToConsider = -Infinity, maxDiagonalToConsider = Infinity;
+    const execEditLength = () => {
+      for (let diagonalPath = Math.max(minDiagonalToConsider, -editLength); diagonalPath <= Math.min(maxDiagonalToConsider, editLength); diagonalPath += 2) {
+        let basePath;
+        const removePath = bestPath[diagonalPath - 1], addPath = bestPath[diagonalPath + 1];
+        if (removePath) {
+          bestPath[diagonalPath - 1] = void 0;
+        }
+        let canAdd = false;
+        if (addPath) {
+          const addPathNewPos = addPath.oldPos - diagonalPath;
+          canAdd = addPath && 0 <= addPathNewPos && addPathNewPos < newLen;
+        }
+        const canRemove = removePath && removePath.oldPos + 1 < oldLen;
+        if (!canAdd && !canRemove) {
+          bestPath[diagonalPath] = void 0;
+          continue;
+        }
+        if (!canRemove || canAdd && removePath.oldPos < addPath.oldPos) {
+          basePath = this.addToPath(addPath, true, false, 0, options);
+        } else {
+          basePath = this.addToPath(removePath, false, true, 1, options);
+        }
+        newPos = this.extractCommon(basePath, newTokens, oldTokens, diagonalPath, options);
+        if (basePath.oldPos + 1 >= oldLen && newPos + 1 >= newLen) {
+          return done(this.buildValues(basePath.lastComponent, newTokens, oldTokens)) || true;
+        } else {
+          bestPath[diagonalPath] = basePath;
+          if (basePath.oldPos + 1 >= oldLen) {
+            maxDiagonalToConsider = Math.min(maxDiagonalToConsider, diagonalPath - 1);
+          }
+          if (newPos + 1 >= newLen) {
+            minDiagonalToConsider = Math.max(minDiagonalToConsider, diagonalPath + 1);
+          }
+        }
+      }
+      editLength++;
+    };
+    if (callback) {
+      (function exec() {
+        setTimeout(function() {
+          if (editLength > maxEditLength || Date.now() > abortAfterTimestamp) {
+            return callback(void 0);
+          }
+          if (!execEditLength()) {
+            exec();
+          }
+        }, 0);
+      })();
+    } else {
+      while (editLength <= maxEditLength && Date.now() <= abortAfterTimestamp) {
+        const ret = execEditLength();
+        if (ret) {
+          return ret;
+        }
+      }
+    }
+  }
+  addToPath(path, added, removed, oldPosInc, options) {
+    const last = path.lastComponent;
+    if (last && !options.oneChangePerToken && last.added === added && last.removed === removed) {
+      return {
+        oldPos: path.oldPos + oldPosInc,
+        lastComponent: { count: last.count + 1, added, removed, previousComponent: last.previousComponent }
+      };
+    } else {
+      return {
+        oldPos: path.oldPos + oldPosInc,
+        lastComponent: { count: 1, added, removed, previousComponent: last }
+      };
+    }
+  }
+  extractCommon(basePath, newTokens, oldTokens, diagonalPath, options) {
+    const newLen = newTokens.length, oldLen = oldTokens.length;
+    let oldPos = basePath.oldPos, newPos = oldPos - diagonalPath, commonCount = 0;
+    while (newPos + 1 < newLen && oldPos + 1 < oldLen && this.equals(oldTokens[oldPos + 1], newTokens[newPos + 1], options)) {
+      newPos++;
+      oldPos++;
+      commonCount++;
+      if (options.oneChangePerToken) {
+        basePath.lastComponent = { count: 1, previousComponent: basePath.lastComponent, added: false, removed: false };
+      }
+    }
+    if (commonCount && !options.oneChangePerToken) {
+      basePath.lastComponent = { count: commonCount, previousComponent: basePath.lastComponent, added: false, removed: false };
+    }
+    basePath.oldPos = oldPos;
+    return newPos;
+  }
+  equals(left, right, options) {
+    if (options.comparator) {
+      return options.comparator(left, right);
+    } else {
+      return left === right || !!options.ignoreCase && left.toLowerCase() === right.toLowerCase();
+    }
+  }
+  removeEmpty(array2) {
+    const ret = [];
+    for (let i = 0; i < array2.length; i++) {
+      if (array2[i]) {
+        ret.push(array2[i]);
+      }
+    }
+    return ret;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  castInput(value, options) {
+    return value;
+  }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  tokenize(value, options) {
+    return Array.from(value);
+  }
+  join(chars) {
+    return chars.join("");
+  }
+  postProcess(changeObjects, options) {
+    return changeObjects;
+  }
+  get useLongestToken() {
+    return false;
+  }
+  buildValues(lastComponent, newTokens, oldTokens) {
+    const components = [];
+    let nextComponent;
+    while (lastComponent) {
+      components.push(lastComponent);
+      nextComponent = lastComponent.previousComponent;
+      delete lastComponent.previousComponent;
+      lastComponent = nextComponent;
+    }
+    components.reverse();
+    const componentLen = components.length;
+    let componentPos = 0, newPos = 0, oldPos = 0;
+    for (; componentPos < componentLen; componentPos++) {
+      const component = components[componentPos];
+      if (!component.removed) {
+        if (!component.added && this.useLongestToken) {
+          let value = newTokens.slice(newPos, newPos + component.count);
+          value = value.map(function(value2, i) {
+            const oldValue = oldTokens[oldPos + i];
+            return oldValue.length > value2.length ? oldValue : value2;
+          });
+          component.value = this.join(value);
+        } else {
+          component.value = this.join(newTokens.slice(newPos, newPos + component.count));
+        }
+        newPos += component.count;
+        if (!component.added) {
+          oldPos += component.count;
+        }
+      } else {
+        component.value = this.join(oldTokens.slice(oldPos, oldPos + component.count));
+        oldPos += component.count;
+      }
+    }
+    return components;
+  }
+};
+
+// node_modules/diff/libesm/diff/array.js
+var ArrayDiff = class extends Diff {
+  tokenize(value) {
+    return value.slice();
+  }
+  join(value) {
+    return value;
+  }
+  removeEmpty(value) {
+    return value;
+  }
+};
+var arrayDiff = new ArrayDiff();
+function diffArrays(oldArr, newArr, options) {
+  return arrayDiff.diff(oldArr, newArr, options);
+}
+
+// src/classify/text-diff.ts
+function toLines(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+function compareText(oldText, newText) {
+  const touched = /* @__PURE__ */ new Set();
+  const same = /* @__PURE__ */ new Map();
+  let oldLine = 1;
+  let newLine = 1;
+  let replacing = false;
+  for (const part of diffArrays(toLines(oldText), toLines(newText))) {
+    const count = part.value.length;
+    if (part.removed) {
+      for (let i = 0; i < count; i++) touched.add(oldLine++);
+      replacing = true;
+    } else if (part.added) {
+      if (!replacing) {
+        touched.add(Math.max(oldLine - 1, 1));
+        touched.add(oldLine);
+      }
+      newLine += count;
+    } else {
+      for (let i = 0; i < count; i++) same.set(oldLine++, newLine++);
+      replacing = false;
+    }
+  }
+  return { touched, same };
+}
+function changedByAuthor(reviewed, head, bases) {
+  const { touched } = compareText(reviewed, head);
+  if (bases) {
+    const upstream = compareText(bases.before, bases.after).touched;
+    for (const [reviewedLine, baseLine] of compareText(reviewed, bases.before).same) {
+      if (upstream.has(baseLine)) touched.delete(reviewedLine);
+    }
+  }
+  return [...touched].sort((a, b) => a - b);
+}
+
 // src/collect/changes.ts
 var FILE_LIMIT = 300;
 var MAX_COMMITS = 50;
@@ -50488,14 +50748,65 @@ function mergeLines(a, b) {
 }
 var slim = (files) => (files ?? []).map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, patch: f.patch }));
 async function compareFiles(client, cache, owner, name, base, head) {
-  return cache.wrap(["compare", owner, name, base, head], async () => {
+  return cache.wrap(["compare-v2", owner, name, base, head], async () => {
     const res = await client.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
       owner,
       repo: name,
       basehead: `${base}...${head}`
     });
-    return { files: slim(res.data.files) };
+    const data = res.data;
+    return { status: data.status, mergeBase: data.merge_base_commit?.sha, files: slim(data.files) };
   });
+}
+async function fileText(client, cache, owner, name, path, ref) {
+  const { text } = await cache.wrap(["contents", owner, name, path, ref], async () => {
+    try {
+      const res = await client.request("GET /repos/{owner}/{repo}/contents/{+path}", {
+        owner,
+        repo: name,
+        path: path.split("/").map(encodeURIComponent).join("/"),
+        ref,
+        headers: { accept: "application/vnd.github.raw+json" }
+      });
+      return { text: typeof res.data === "string" ? res.data : null };
+    } catch (error63) {
+      if (error63.status === 404) return { text: null };
+      throw error63;
+    }
+  });
+  return text;
+}
+async function changesAcrossRebase(client, cache, owner, name, commented, head, comparison, { baseRefOid, paths = [] }) {
+  const text = (path, ref) => fileText(client, cache, owner, name, path, ref);
+  const oldBase = comparison.mergeBase;
+  let newBase;
+  if (baseRefOid) {
+    newBase = (await compareFiles(client, cache, owner, name, baseRefOid, head)).mergeBase;
+    if (newBase === head) newBase = void 0;
+  }
+  const known = comparison.files.flatMap((f) => [f.filename, f.previous_filename ?? f.filename]);
+  const candidates = new Set(paths.flatMap((p) => [p, ...known.filter((k) => k.endsWith(`/${p}`))]));
+  const changed = {};
+  for (const path of candidates) {
+    const reviewed = await text(path, commented);
+    if (reviewed === null) continue;
+    const renamed = comparison.files.find((f) => f.previous_filename === path)?.filename;
+    const final = await text(path, head) ?? (renamed ? await text(renamed, head) : null) ?? "";
+    if (final === reviewed) continue;
+    if (reviewed.includes("\0")) {
+      changed[path] = null;
+      continue;
+    }
+    let bases;
+    if (oldBase && newBase && oldBase !== newBase) {
+      const before = await text(path, oldBase);
+      const after = await text(path, newBase) ?? (renamed ? await text(renamed, newBase) : null);
+      if (before !== null && after !== null) bases = { before, after };
+    }
+    const lines = changedByAuthor(reviewed, final, bases);
+    if (lines.length > 0) changed[path] = lines;
+  }
+  return changed;
 }
 async function commitFiles(client, cache, owner, name, oid) {
   return cache.wrap(["commit", owner, name, oid], async () => {
@@ -50503,16 +50814,20 @@ async function commitFiles(client, cache, owner, name, oid) {
     return { files: slim(res.data.files) };
   });
 }
-async function changedLinesSince(client, cache, repo, baseOid, headOid, prCommits = []) {
+async function changedLinesSince(client, cache, repo, baseOid, headOid, prCommits = [], rebase = {}) {
   if (baseOid === headOid) return {};
   const { owner, name } = splitRepo(repo);
   const index = prCommits.findIndex((c) => c.oid === baseOid);
   const after = index >= 0 ? prCommits.slice(index + 1) : prCommits;
   const mergedBaseAfterComment = after.some((c) => c.isMerge);
   try {
-    if (!mergedBaseAfterComment) {
-      const { files } = await compareFiles(client, cache, owner, name, baseOid, headOid);
-      if (files.length < FILE_LIMIT) return toChangedLines(files);
+    if (!mergedBaseAfterComment || index < 0) {
+      const comparison = await compareFiles(client, cache, owner, name, baseOid, headOid);
+      const { files } = comparison;
+      if (comparison.status === "diverged") {
+        return await changesAcrossRebase(client, cache, owner, name, baseOid, headOid, comparison, rebase);
+      }
+      if (!mergedBaseAfterComment && files.length < FILE_LIMIT) return toChangedLines(files);
     }
     const own2 = after.filter((c) => !c.isMerge).slice(-MAX_COMMITS);
     if (own2.length === 0) return after.length > 0 ? {} : null;
@@ -50721,6 +51036,7 @@ var QUERY = (
           updatedAt
           mergedAt
           headRefOid
+          baseRefOid
           commits(last: 100) {
             nodes { commit { oid committedDate parents { totalCount } } }
           }
@@ -50817,6 +51133,7 @@ function toRecord(repo, pr, config2) {
     createdAt: pr.createdAt,
     mergedAt: pr.mergedAt,
     headOid: pr.headRefOid,
+    baseRefOid: pr.baseRefOid ?? null,
     commits,
     findings,
     summaries
@@ -50829,7 +51146,7 @@ async function fetchMergedPullRequests(client, cache, repo, sinceMs, maxPrs) {
   let cursor = null;
   while (results.length < maxPrs) {
     const page = await cache.wrap(
-      ["prs-v3", owner, name, cursor, Math.floor(cutoff / 36e5)],
+      ["prs-v4", owner, name, cursor, Math.floor(cutoff / 36e5)],
       () => client.graphql(QUERY, { owner, name, cursor })
     );
     const { nodes, pageInfo } = page.repository.pullRequests;
@@ -50867,7 +51184,14 @@ async function run(client, cache, config2, options) {
         let changes;
         if (finding.commitOid) {
           if (!diffs.has(finding.commitOid)) {
-            diffs.set(finding.commitOid, await changedLinesSince(client, cache, repo, finding.commitOid, pr.headOid, pr.commits));
+            const paths = pr.findings.flatMap((f) => f.commitOid === finding.commitOid && f.path ? [f.path] : []);
+            diffs.set(
+              finding.commitOid,
+              await changedLinesSince(client, cache, repo, finding.commitOid, pr.headOid, pr.commits, {
+                baseRefOid: pr.baseRefOid,
+                paths: [...new Set(paths)]
+              })
+            );
           }
           changes = diffs.get(finding.commitOid);
         } else {

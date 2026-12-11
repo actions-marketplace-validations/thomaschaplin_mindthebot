@@ -1,3 +1,4 @@
+import { changedByAuthor } from "../classify/text-diff.ts";
 import { touchedOldLines } from "../classify/patch.ts";
 import type { ChangedLines, PrCommit } from "../types.ts";
 import type { Cache } from "./cache.ts";
@@ -37,14 +38,91 @@ const slim = (files: FileDiff[] | undefined): FileDiff[] =>
   (files ?? []).map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, patch: f.patch }));
 
 async function compareFiles(client: GitHubClient, cache: Cache, owner: string, name: string, base: string, head: string) {
-  return cache.wrap(["compare", owner, name, base, head], async () => {
+  return cache.wrap(["compare-v2", owner, name, base, head], async () => {
     const res = await client.request("GET /repos/{owner}/{repo}/compare/{basehead}", {
       owner,
       repo: name,
       basehead: `${base}...${head}`,
     });
-    return { files: slim((res.data as { files?: FileDiff[] }).files) };
+    const data = res.data as { status?: string; merge_base_commit?: { sha: string }; files?: FileDiff[] };
+    return { status: data.status, mergeBase: data.merge_base_commit?.sha, files: slim(data.files) };
   });
+}
+
+/** A file's text at a commit, or null if it doesn't exist there. */
+async function fileText(client: GitHubClient, cache: Cache, owner: string, name: string, path: string, ref: string) {
+  const { text } = await cache.wrap(["contents", owner, name, path, ref], async () => {
+    try {
+      const res = await client.request("GET /repos/{owner}/{repo}/contents/{+path}", {
+        owner,
+        repo: name,
+        path: path.split("/").map(encodeURIComponent).join("/"),
+        ref,
+        headers: { accept: "application/vnd.github.raw+json" },
+      });
+      return { text: typeof res.data === "string" ? res.data : null };
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) return { text: null };
+      throw error;
+    }
+  });
+  return text;
+}
+
+export interface RebaseContext {
+  /** Tip of the branch the PR merged into, used to tell the author's changes from the base branch's. */
+  baseRefOid?: string | null;
+  /** Paths the findings on this commit point at. Only these files are diffed. */
+  paths?: string[];
+}
+
+/**
+ * After a rebase or force-push, GitHub's comparison starts at the merge base,
+ * not the commented commit, so its line numbers belong to a different file
+ * version. Diff the file contents at the two commits instead.
+ */
+async function changesAcrossRebase(
+  client: GitHubClient,
+  cache: Cache,
+  owner: string,
+  name: string,
+  commented: string,
+  head: string,
+  comparison: { mergeBase?: string; files: FileDiff[] },
+  { baseRefOid, paths = [] }: RebaseContext,
+): Promise<ChangedLines> {
+  const text = (path: string, ref: string) => fileText(client, cache, owner, name, path, ref);
+  const oldBase = comparison.mergeBase;
+  let newBase: string | undefined;
+  if (baseRefOid) {
+    newBase = (await compareFiles(client, cache, owner, name, baseRefOid, head)).mergeBase;
+    // The base branch already contains the PR, so it can't show what the PR was rebased onto.
+    if (newBase === head) newBase = undefined;
+  }
+
+  const known = comparison.files.flatMap((f) => [f.filename, f.previous_filename ?? f.filename]);
+  const candidates = new Set(paths.flatMap((p) => [p, ...known.filter((k) => k.endsWith(`/${p}`))]));
+  const changed: ChangedLines = {};
+  for (const path of candidates) {
+    const reviewed = await text(path, commented);
+    if (reviewed === null) continue;
+    const renamed = comparison.files.find((f) => f.previous_filename === path)?.filename;
+    const final = (await text(path, head)) ?? (renamed ? await text(renamed, head) : null) ?? "";
+    if (final === reviewed) continue;
+    if (reviewed.includes("\0")) {
+      changed[path] = null;
+      continue;
+    }
+    let bases: { before: string; after: string } | undefined;
+    if (oldBase && newBase && oldBase !== newBase) {
+      const before = await text(path, oldBase);
+      const after = (await text(path, newBase)) ?? (renamed ? await text(renamed, newBase) : null);
+      if (before !== null && after !== null) bases = { before, after };
+    }
+    const lines = changedByAuthor(reviewed, final, bases);
+    if (lines.length > 0) changed[path] = lines;
+  }
+  return changed;
 }
 
 async function commitFiles(client: GitHubClient, cache: Cache, owner: string, name: string, oid: string) {
@@ -65,6 +143,9 @@ async function commitFiles(client: GitHubClient, cache: Cache, owner: string, na
  *   non-merge commits after the comment are combined. Line numbers are then
  *   approximate, because each commit's diff is relative to its parent.
  *
+ * - **If the PR was rebased or force-pushed after the comment**, the file's
+ *   contents at the two commits are diffed. Line numbers are exact.
+ *
  * Returns null when no diff can be fetched, e.g. the commented commit was
  * force-pushed away.
  */
@@ -75,6 +156,7 @@ export async function changedLinesSince(
   baseOid: string,
   headOid: string,
   prCommits: PrCommit[] = [],
+  rebase: RebaseContext = {},
 ): Promise<ChangedLines | null> {
   if (baseOid === headOid) return {};
   const { owner, name } = splitRepo(repo);
@@ -85,9 +167,13 @@ export async function changedLinesSince(
   const mergedBaseAfterComment = after.some((c) => c.isMerge);
 
   try {
-    if (!mergedBaseAfterComment) {
-      const { files } = await compareFiles(client, cache, owner, name, baseOid, headOid);
-      if (files.length < FILE_LIMIT) return toChangedLines(files);
+    if (!mergedBaseAfterComment || index < 0) {
+      const comparison = await compareFiles(client, cache, owner, name, baseOid, headOid);
+      const { files } = comparison;
+      if (comparison.status === "diverged") {
+        return await changesAcrossRebase(client, cache, owner, name, baseOid, headOid, comparison, rebase);
+      }
+      if (!mergedBaseAfterComment && files.length < FILE_LIMIT) return toChangedLines(files);
       // Truncated: fall through to per-commit diffs.
     }
 

@@ -59,6 +59,8 @@ export interface PullRequestRecord {
   createdAt: string;
   mergedAt: string;
   headOid: string;
+  /** Tip of the branch the PR merged into. */
+  baseRefOid: string | null;
   /** The PR's commits, oldest first (up to the last 100). */
   commits: PrCommit[];
   findings: Finding[];

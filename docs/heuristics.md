@@ -9,6 +9,7 @@ For each finding, mindthebot works out which lines of the commented file changed
 
 - **Normally**, it compares the commit the comment was made on with the PR's final head (`GET /repos/{owner}/{repo}/compare/{base}...{head}`). Line numbers are exact, in the commented commit's coordinates.
 - **If the base branch was merged into the PR after the comment** (common in big repos such as VS Code and PostHog), that comparison would include everyone else's changes. It can also span thousands of commits and hit GitHub's 300-file limit, hiding the real fix. In that case, and whenever the comparison is truncated, it combines the diffs of the PR's own non-merge commits after the comment (up to 50). Line numbers are then approximate, because each commit's diff is relative to its own parent.
+- **If the PR was rebased or force-pushed after the comment**, GitHub's comparison starts at the merge base instead of the commented commit, so its line numbers belong to a different version of the file. In that case, the file's contents at the commented commit and the final head are diffed directly, in the commented commit's coordinates. Where the old and new bases are known, lines the base branch changed are left out.
 
 On a 30-day sample of 8 public repos, this fallback changed 84 of 646 outcomes, almost all from "dismissed" to "addressed" on threads whose replies said "Fixed in <sha>".
 
@@ -61,6 +62,7 @@ These are heuristics. They are cheap, explainable and mostly right, but not alwa
 
 - **Nearby isn't the same as caused by.** A change near the comment might be unrelated. Rule 1 can overcount "addressed", especially on busy files.
 - **Merging the base branch into the PR** is handled by using the PR's own commits instead, but line numbers are then approximate: an earlier commit that adds lines above the comment shifts later ones.
+- **Rebases:** if the author and the base branch both changed the same line, that line is not counted as the author's change. A file the PR added and later renamed looks deleted.
 - **Force-pushes** can make the commented commit unreachable. Those findings fall back to replies and reactions.
 - **Fixes made in a different PR** look ignored or dismissed.
 - **Resolving a thread is ambiguous.** Some teams resolve threads to tidy up after fixing something elsewhere in the PR. Rule 5 counts that as dismissed.
